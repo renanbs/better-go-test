@@ -1,0 +1,44 @@
+{
+  "name": "better-go-test",
+  "displayName": "Better Go Test",
+  "description": "Run go test on *_test.go files directly from the Explorer context menu.",
+  "version": "0.0.1",
+      "publisher": "renanbs",
+    "engines": {
+    "vscode": "^1.85.0"
+  },
+
+
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/renanbs/vscode-git-context-menu"
+  },
+
+  "icon": "icon.png",
+  "categories": [
+    "Other"
+  ],
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "onCommand:better-go-test.runTestFile"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "better-go-test.runTestFile",
+        "title": "Run Go Test File",
+        "category": "Better Go Test",
+        "icon": "$(play)"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "better-go-test.runTestFile",
+          "when": "resourceExtname == .go && resourceFilename =~ /_test\\.go$/",
+          "group": "navigation@2"
+        }
+      ]
+    }
+  }
+}
