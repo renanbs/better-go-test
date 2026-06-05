@@ -9,17 +9,72 @@ function activate(context) {
 
   const fileItemId = (uri) => uri.toString();
 
-  const getOrCreateFileItem = (uri) => {
-    const id = fileItemId(uri);
+  const getOrCreateFolderItem = (workspaceRoot, relativePath) => {
+    const normalizedPath = relativePath.replace(/\\/g, '/');
+    const id = `folder:${workspaceRoot.toString()}/${normalizedPath}`;
+    
     let item = controller.items.get(id);
-
     if (!item) {
-      item = controller.createTestItem(id, path.basename(uri.fsPath), uri);
+      const segmentUri = vscode.Uri.joinPath(workspaceRoot, normalizedPath);
+      item = controller.createTestItem(id, normalizedPath, segmentUri);
       item.canResolveChildren = true;
       controller.items.add(item);
     }
-
     return item;
+  };
+
+  const getOrCreateFileItem = (uri) => {
+    const id = fileItemId(uri);
+    const folder = vscode.workspace.getWorkspaceFolder(uri);
+    if (!folder) {
+      let item = controller.items.get(id);
+      if (!item) {
+        item = controller.createTestItem(id, path.basename(uri.fsPath), uri);
+        item.canResolveChildren = true;
+        controller.items.add(item);
+      }
+      return item;
+    }
+
+    const relativePath = path.relative(folder.uri.fsPath, path.dirname(uri.fsPath));
+    if (relativePath === '' || relativePath === '.') {
+      let item = controller.items.get(id);
+      if (!item) {
+        item = controller.createTestItem(id, path.basename(uri.fsPath), uri);
+        item.canResolveChildren = true;
+        controller.items.add(item);
+      }
+      return item;
+    }
+
+    const parentFolderItem = getOrCreateFolderItem(folder.uri, relativePath);
+    let item = parentFolderItem.children.get(id);
+    if (!item) {
+      item = controller.createTestItem(id, path.basename(uri.fsPath), uri);
+      item.canResolveChildren = true;
+      parentFolderItem.children.add(item);
+    }
+    return item;
+  };
+
+  const deleteTestItem = (uri) => {
+    const id = fileItemId(uri);
+    const folder = vscode.workspace.getWorkspaceFolder(uri);
+    if (!folder) {
+      controller.items.delete(id);
+      return;
+    }
+    const relativePath = path.relative(folder.uri.fsPath, path.dirname(uri.fsPath));
+    if (relativePath === '' || relativePath === '.') {
+      controller.items.delete(id);
+      return;
+    }
+    const parentFolderItem = getOrCreateFolderItem(folder.uri, relativePath);
+    parentFolderItem.children.delete(id);
+
+    if (parentFolderItem.children.size === 0) {
+      controller.items.delete(parentFolderItem.id);
+    }
   };
 
   const refreshFileTests = async (uri, token) => {
@@ -147,9 +202,19 @@ function activate(context) {
       controller.items.forEach((test) => queue.push(test));
     }
 
-    queue.forEach((test) => run.enqueued(test));
+    const expandedQueue = [];
+    const visit = (item) => {
+      if (item.id.startsWith('folder:')) {
+        item.children.forEach(visit);
+      } else {
+        expandedQueue.push(item);
+      }
+    };
+    queue.forEach(visit);
 
-    const tasks = await buildRunPlan(queue, token);
+    expandedQueue.forEach((test) => run.enqueued(test));
+
+    const tasks = await buildRunPlan(expandedQueue, token);
 
     for (const task of tasks) {
       if (token.isCancellationRequested) {
@@ -159,7 +224,7 @@ function activate(context) {
         continue;
       }
 
-      const fileItem = controller.items.get(task.uri.toString());
+      const fileItem = getOrCreateFileItem(task.uri);
 
       await runTestTargets({
         uri: task.uri,
@@ -187,8 +252,7 @@ function activate(context) {
     watcher,
     watcher.onDidCreate((uri) => getOrCreateFileItem(uri)),
     watcher.onDidChange(async (uri) => {
-      getOrCreateFileItem(uri);
-      const item = controller.items.get(fileItemId(uri));
+      const item = getOrCreateFileItem(uri);
       if (item) {
         try {
           await refreshFileTests(uri, undefined);
@@ -197,7 +261,7 @@ function activate(context) {
         }
       }
     }),
-    watcher.onDidDelete((uri) => controller.items.delete(uri.toString()))
+    watcher.onDidDelete((uri) => deleteTestItem(uri))
   );
 
   context.subscriptions.push(
