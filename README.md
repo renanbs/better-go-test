@@ -20,14 +20,17 @@
 ## 🛠️ How to Use
 
 ### Method 1: The Test Explorer (Recommended)
+
 1. Open the **Testing** tab in the sidebar (Beaker icon).
 2. Expand the folders to see your test files, test functions, and individual subtests.
 3. Click the **Play** button next to any test item to execute it, or use the **Debug** button to debug it.
 
 ### Method 2: From the Editor Gutter
+
 - Next to any `func TestXxx(t *testing.T)` declaration or individual table-test struct case (`{ name: "..." }`), click the **Play** button in the margin to run just that specific test.
 
 ### Method 3: From the Editor Tab / Context Menu
+
 - While editing any `*_test.go` file, click the **Play** icon in the editor's title bar (top right).
 - Alternatively, right-click the file in the Explorer side bar and select **Run Go Test File**.
 
@@ -37,3 +40,9 @@
 
 - VS Code `^1.85.0`
 - Go toolchain installed and available in your system path (`go test`).
+
+---
+
+## 📄 Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for details.

@@ -1,19 +1,40 @@
 {
   "name": "better-go-test",
   "displayName": "Better Go Test",
-  "description": "Run go test on *_test.go files directly from the Explorer context menu.",
+  "description": "Native Go test runner for VS Code. Run and debug tests/subtests with a visual Explorer, gutter controls, and table-driven test support.",
   "version": "0.0.6",
   "publisher": "renanbs",
+  "homepage": "https://github.com/renanbs/better-go-test",
+  "bugs": {
+    "url": "https://github.com/renanbs/better-go-test/issues"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
+  "extensionKind": [
+    "workspace",
+    "ui"
+  ],
   "repository": {
     "type": "git",
     "url": "https://github.com/renanbs/better-go-test"
   },
   "icon": "icon.png",
   "categories": [
-    "Other"
+    "Testing",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "go",
+    "golang",
+    "go test",
+    "testing",
+    "unit test",
+    "test runner",
+    "subtests",
+    "delve",
+    "debug",
+    "test explorer"
   ],
   "main": "./src/extension.js",
   "activationEvents": [
