@@ -1,6 +1,7 @@
 const vscode = require('vscode');
 const path = require('path');
 const cp = require('child_process');
+const fs = require('fs');
 const { parseTestFile, subtestRunPattern, regexQuote } = require('./parseGoTableTests');
 
 function activate(context) {
@@ -9,16 +10,56 @@ function activate(context) {
 
   const fileItemId = (uri) => uri.toString();
 
-  const getOrCreateFolderItem = (workspaceRoot, relativePath) => {
+  /** @type {Map<string, string>} */
+  const workspaceModuleNameCache = new Map();
+
+  const getWorkspaceModuleNameSync = (folder) => {
+    const key = folder.uri.toString();
+    if (workspaceModuleNameCache.has(key)) {
+      return workspaceModuleNameCache.get(key);
+    }
+
+    try {
+      const goModPath = path.join(folder.uri.fsPath, 'go.mod');
+      if (fs.existsSync(goModPath)) {
+        const text = fs.readFileSync(goModPath, 'utf8');
+        const match = text.match(/^\s*module\s+(\S+)/m);
+        if (match) {
+          workspaceModuleNameCache.set(key, match[1]);
+          return match[1];
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    workspaceModuleNameCache.set(key, folder.name);
+    return folder.name;
+  };
+
+  const getOrCreateRootItem = (folder) => {
+    const id = `root:${folder.uri.toString()}`;
+    let rootItem = controller.items.get(id);
+    if (!rootItem) {
+      const label = getWorkspaceModuleNameSync(folder);
+      rootItem = controller.createTestItem(id, label, folder.uri);
+      rootItem.canResolveChildren = true;
+      controller.items.add(rootItem);
+    }
+    return rootItem;
+  };
+
+  const getOrCreateFolderItem = (folder, relativePath) => {
+    const rootItem = getOrCreateRootItem(folder);
     const normalizedPath = relativePath.replace(/\\/g, '/');
-    const id = `folder:${workspaceRoot.toString()}/${normalizedPath}`;
+    const id = `folder:${folder.uri.toString()}/${normalizedPath}`;
     
-    let item = controller.items.get(id);
+    let item = rootItem.children.get(id);
     if (!item) {
-      const segmentUri = vscode.Uri.joinPath(workspaceRoot, normalizedPath);
+      const segmentUri = vscode.Uri.joinPath(folder.uri, normalizedPath);
       item = controller.createTestItem(id, normalizedPath, segmentUri);
       item.canResolveChildren = true;
-      controller.items.add(item);
+      rootItem.children.add(item);
     }
     return item;
   };
@@ -38,16 +79,17 @@ function activate(context) {
 
     const relativePath = path.relative(folder.uri.fsPath, path.dirname(uri.fsPath));
     if (relativePath === '' || relativePath === '.') {
-      let item = controller.items.get(id);
+      const rootItem = getOrCreateRootItem(folder);
+      let item = rootItem.children.get(id);
       if (!item) {
         item = controller.createTestItem(id, path.basename(uri.fsPath), uri);
         item.canResolveChildren = true;
-        controller.items.add(item);
+        rootItem.children.add(item);
       }
       return item;
     }
 
-    const parentFolderItem = getOrCreateFolderItem(folder.uri, relativePath);
+    const parentFolderItem = getOrCreateFolderItem(folder, relativePath);
     let item = parentFolderItem.children.get(id);
     if (!item) {
       item = controller.createTestItem(id, path.basename(uri.fsPath), uri);
@@ -66,14 +108,22 @@ function activate(context) {
     }
     const relativePath = path.relative(folder.uri.fsPath, path.dirname(uri.fsPath));
     if (relativePath === '' || relativePath === '.') {
-      controller.items.delete(id);
+      const rootItem = getOrCreateRootItem(folder);
+      rootItem.children.delete(id);
+      if (rootItem.children.size === 0) {
+        controller.items.delete(rootItem.id);
+      }
       return;
     }
-    const parentFolderItem = getOrCreateFolderItem(folder.uri, relativePath);
+    const parentFolderItem = getOrCreateFolderItem(folder, relativePath);
     parentFolderItem.children.delete(id);
 
     if (parentFolderItem.children.size === 0) {
-      controller.items.delete(parentFolderItem.id);
+      const rootItem = getOrCreateRootItem(folder);
+      rootItem.children.delete(parentFolderItem.id);
+      if (rootItem.children.size === 0) {
+        controller.items.delete(rootItem.id);
+      }
     }
   };
 
@@ -117,11 +167,6 @@ function activate(context) {
     const files = await vscode.workspace.findFiles('**/*_test.go', '**/{vendor,.git,.cache,node_modules,bin,dist}/**', undefined, token);
     for (const uri of files) {
       getOrCreateFileItem(uri);
-      try {
-        await refreshFileTests(uri, token);
-      } catch {
-        /* ignore refresh errors */
-      }
     }
   };
 
@@ -204,7 +249,7 @@ function activate(context) {
 
     const expandedQueue = [];
     const visit = (item) => {
-      if (item.id.startsWith('folder:')) {
+      if (item.id.startsWith('folder:') || item.id.startsWith('root:')) {
         item.children.forEach(visit);
       } else {
         expandedQueue.push(item);
