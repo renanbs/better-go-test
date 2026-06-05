@@ -59,7 +59,7 @@ function activate(context) {
       return;
     }
 
-    const files = await vscode.workspace.findFiles('**/*_test.go', '**/{vendor,.git}/**', undefined, token);
+    const files = await vscode.workspace.findFiles('**/*_test.go', '**/{vendor,.git,.cache,node_modules,bin,dist}/**', undefined, token);
     for (const uri of files) {
       getOrCreateFileItem(uri);
       try {
