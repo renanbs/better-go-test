@@ -2,7 +2,7 @@
   "name": "better-go-test",
   "displayName": "Better Go Test",
   "description": "Run go test on *_test.go files directly from the Explorer context menu.",
-  "version": "0.0.52",
+  "version": "0.0.6",
   "publisher": "renanbs",
   "engines": {
     "vscode": "^1.85.0"
@@ -18,29 +18,64 @@
   "main": "./src/extension.js",
   "activationEvents": [
     "onCommand:better-go-test.runTestFile",
+    "onCommand:better-go-test.debugTestFile",
     "onView:workbench.view.testing",
     "onLanguage:go"
   ],
   "contributes": {
+    "submenus": [
+      {
+        "id": "better-go-test.submenu",
+        "label": "Better Go Test"
+      }
+    ],
     "commands": [
       {
         "command": "better-go-test.runTestFile",
         "title": "Run Go Test File",
         "category": "Better Go Test",
         "icon": "$(play)"
+      },
+      {
+        "command": "better-go-test.debugTestFile",
+        "title": "Debug Go Test File",
+        "category": "Better Go Test",
+        "icon": "$(debug-alt)"
       }
     ],
     "menus": {
       "explorer/context": [
         {
-          "command": "better-go-test.runTestFile",
+          "submenu": "better-go-test.submenu",
           "when": "resourceExtname == .go && resourceFilename =~ /_test\\.go$/",
           "group": "navigation@2"
+        }
+      ],
+      "editor/context": [
+        {
+          "submenu": "better-go-test.submenu",
+          "when": "resourceExtname == .go && resourceFilename =~ /_test\\.go$/",
+          "group": "navigation@2"
+        }
+      ],
+      "better-go-test.submenu": [
+        {
+          "command": "better-go-test.runTestFile",
+          "group": "1_run"
+        },
+        {
+          "command": "better-go-test.debugTestFile",
+          "group": "2_debug"
         }
       ],
       "editor/title": [
         {
           "command": "better-go-test.runTestFile",
+          "when": "resourceExtname == .go && resourceFilename =~ /_test\\.go$/",
+          "group": "navigation@1"
+        },
+        {
+          "command": "better-go-test.debugTestFile",
           "when": "resourceExtname == .go && resourceFilename =~ /_test\\.go$/",
           "group": "navigation@2"
         }

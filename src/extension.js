@@ -284,6 +284,92 @@ function activate(context) {
     run.end();
   };
 
+  const debugHandler = async (request, token) => {
+    const run = controller.createTestRun(request);
+    const queue = [];
+
+    if (request.include?.length) {
+      request.include.forEach((test) => queue.push(test));
+    } else {
+      controller.items.forEach((test) => queue.push(test));
+    }
+
+    const expandedQueue = [];
+    const visit = (item) => {
+      if (item.id.startsWith('folder:') || item.id.startsWith('root:')) {
+        item.children.forEach(visit);
+      } else {
+        expandedQueue.push(item);
+      }
+    };
+    queue.forEach(visit);
+
+    expandedQueue.forEach((test) => run.enqueued(test));
+
+    const tasks = await buildRunPlan(expandedQueue, token);
+
+    for (const task of tasks) {
+      if (token.isCancellationRequested) {
+        for (const t of task.items) {
+          run.skipped(t);
+        }
+        continue;
+      }
+
+      const allItems = [];
+      for (const item of task.items) {
+        allItems.push(item);
+        allItems.push(...collectDescendants(item));
+      }
+
+      for (const t of allItems) {
+        run.started(t);
+      }
+
+      const folder = vscode.workspace.getWorkspaceFolder(task.uri);
+      const program = path.dirname(task.uri.fsPath);
+      const args = [];
+      if (task.runPattern) {
+        args.push('-test.run', task.runPattern);
+      }
+
+      try {
+        const sessionStarted = await vscode.debug.startDebugging(folder, {
+          name: `Debug: ${path.basename(task.uri.fsPath)}`,
+          type: 'go',
+          request: 'launch',
+          mode: 'test',
+          program: program,
+          args: args
+        });
+
+        if (sessionStarted) {
+          const listener = vscode.debug.onDidTerminateDebugSession((session) => {
+            if (session.name.startsWith(`Debug: ${path.basename(task.uri.fsPath)}`)) {
+              listener.dispose();
+              for (const t of allItems) {
+                run.passed(t);
+              }
+              run.end();
+            }
+          });
+          context.subscriptions.push(listener);
+        } else {
+          for (const t of allItems) {
+            run.failed(t, new vscode.TestMessage('Failed to start debugging session.'));
+          }
+          run.end();
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        for (const t of allItems) {
+          run.failed(t, new vscode.TestMessage(message));
+        }
+        run.end();
+      }
+    }
+  };
+
   const runProfile = controller.createRunProfile(
     'Run Go Test File',
     vscode.TestRunProfileKind.Run,
@@ -291,6 +377,14 @@ function activate(context) {
     true
   );
   context.subscriptions.push(runProfile);
+
+  const debugProfile = controller.createRunProfile(
+    'Debug Go Test File',
+    vscode.TestRunProfileKind.Debug,
+    debugHandler,
+    true
+  );
+  context.subscriptions.push(debugProfile);
 
   const watcher = vscode.workspace.createFileSystemWatcher('**/*_test.go');
   context.subscriptions.push(
@@ -353,7 +447,39 @@ function activate(context) {
     }
   );
 
-  context.subscriptions.push(disposable);
+  const debugDisposable = vscode.commands.registerCommand(
+    'better-go-test.debugTestFile',
+    async (uri) => {
+      const targetUri = uri?.fsPath
+        ? uri
+        : vscode.window.activeTextEditor?.document?.uri;
+
+      if (!targetUri || !targetUri.fsPath) {
+        vscode.window.showErrorMessage('Nenhum arquivo foi selecionado.');
+        return;
+      }
+
+      const fileName = path.basename(targetUri.fsPath);
+
+      if (!fileName.endsWith('_test.go')) {
+        vscode.window.showErrorMessage(`O arquivo selecionado (${fileName}) não termina com _test.go.`);
+        return;
+      }
+
+      const testItem = getOrCreateFileItem(targetUri);
+      await refreshFileTests(targetUri, undefined);
+      const request = new vscode.TestRunRequest([testItem]);
+
+      const cts = new vscode.CancellationTokenSource();
+      try {
+        await debugHandler(request, cts.token);
+      } finally {
+        cts.dispose();
+      }
+    }
+  );
+
+  context.subscriptions.push(disposable, debugDisposable);
 
   discoverAllTests(new vscode.CancellationTokenSource().token);
 }
