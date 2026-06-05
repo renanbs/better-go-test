@@ -62,6 +62,11 @@ function activate(context) {
     const files = await vscode.workspace.findFiles('**/*_test.go', '**/{vendor,.git}/**', undefined, token);
     for (const uri of files) {
       getOrCreateFileItem(uri);
+      try {
+        await refreshFileTests(uri, token);
+      } catch {
+        /* ignore refresh errors */
+      }
     }
   };
 
@@ -195,6 +200,18 @@ function activate(context) {
     watcher.onDidDelete((uri) => controller.items.delete(uri.toString()))
   );
 
+  context.subscriptions.push(
+    vscode.window.onDidChangeActiveTextEditor(async (editor) => {
+      if (editor && editor.document.uri.fsPath.endsWith('_test.go')) {
+        try {
+          await refreshFileTests(editor.document.uri, undefined);
+        } catch {
+          /* ignore */
+        }
+      }
+    })
+  );
+
   const disposable = vscode.commands.registerCommand(
     'better-go-test.runTestFile',
     async (uri) => {
@@ -273,8 +290,23 @@ function mergeRunPatterns(patterns) {
   return `^(?:${patterns.join('|')})$`;
 }
 
+function collectDescendants(item) {
+  const list = [];
+  item.children.forEach((child) => {
+    list.push(child);
+    list.push(...collectDescendants(child));
+  });
+  return list;
+}
+
 async function runTestTargets({ uri, fileItem, runPattern, items, run, token }) {
-  for (const t of items) {
+  const allItems = [];
+  for (const item of items) {
+    allItems.push(item);
+    allItems.push(...collectDescendants(item));
+  }
+
+  for (const t of allItems) {
     run.started(t);
   }
 
@@ -289,7 +321,7 @@ async function runTestTargets({ uri, fileItem, runPattern, items, run, token }) 
     }
 
     const ok = result.success;
-    for (const t of items) {
+    for (const t of allItems) {
       if (ok) {
         run.passed(t, result.duration);
       } else {
@@ -298,7 +330,7 @@ async function runTestTargets({ uri, fileItem, runPattern, items, run, token }) 
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    for (const t of items) {
+    for (const t of allItems) {
       run.failed(t, new vscode.TestMessage(message));
     }
   }
